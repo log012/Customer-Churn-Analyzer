@@ -4,5 +4,6 @@ __pycache__/
 venv/
 .venv/
 data/processed/
+data/churn.db
 output/
 *.log

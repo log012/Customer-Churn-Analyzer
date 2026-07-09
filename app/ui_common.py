@@ -1,8 +1,11 @@
 """Shared helpers for every Streamlit page: a cached DB engine, the
 single-business helper, and Indian-style currency formatting.
 """
+import os
+
 import streamlit as st
 
+from db.models import Base
 from db.session import get_engine as _get_engine
 from db.session import get_session_factory
 from services.businesses import get_or_create_business
@@ -10,7 +13,13 @@ from services.businesses import get_or_create_business
 
 @st.cache_resource
 def _cached_engine():
-    return _get_engine()
+    """Also creates any missing tables on first use - hosted platforms like
+    Streamlit Community Cloud only ever run `streamlit run app/Home.py`,
+    with no separate setup step to call create_db.py first."""
+    os.makedirs("data", exist_ok=True)
+    engine = _get_engine()
+    Base.metadata.create_all(engine)
+    return engine
 
 
 def get_session():
