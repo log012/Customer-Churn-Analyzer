@@ -3,7 +3,11 @@ __pycache__/
 .pytest_cache/
 venv/
 .venv/
-data/processed/
-data/churn.db
-output/
+node_modules/
+.env
+backend/data/processed/
+backend/data/churn.db
+backend/output/
+streamlit_demo/data/
 *.log
+*.exe

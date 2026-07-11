@@ -1,13 +1,19 @@
 # Customer Churn Analyzer
 
-Finds which of your customers are at risk of leaving (churning). Available two
-ways: a **web app** you click through in a browser (recommended), or a
-**command-line tool** that produces an Excel report.
+Finds which of your customers are at risk of leaving (churning). Under active
+development as a multi-tenant SaaS (backend: FastAPI + PostgreSQL, frontend:
+React - both coming online phase by phase). Two things work today:
 
-## Web App
+- A **frozen demo web app** (Streamlit) - a quick, self-contained way to see
+  the product.
+- A **command-line tool** that produces an Excel report from two CSVs.
+
+## Frozen Demo (`streamlit_demo/`)
 
 Upload your two CSVs in a browser, see a dashboard, and drill into any
-customer - no command line needed after setup.
+customer - no command line needed after setup. This is a snapshot, kept
+around as a lightweight demo; new features land in the real backend/frontend
+instead.
 
 **[Add a screenshot of the Dashboard page here]**
 **[Add a screenshot of the Upload page here]**
@@ -16,43 +22,43 @@ customer - no command line needed after setup.
 ### Install and run
 
 ```
-pip install -r requirements.txt
-python create_db.py          # creates the database, first time only
-streamlit run app/Home.py
+pip install -r streamlit_demo/requirements.txt
+streamlit run streamlit_demo/Home.py
 ```
 
 Then open the browser tab Streamlit points you to. Go to **Upload**, choose
 your customer list and order history CSVs, click **Ingest**, then **Run
-analysis now**. The **Dashboard**, **Customers**, and **History** pages update
-from there.
+analysis now**. It keeps its own small SQLite database at
+`streamlit_demo/data/churn.db`, separate from the real backend below - to
+back it up, copy that file; to start fresh, delete it.
 
-### Try it instantly with sample data
+## Backend (`backend/`) - the real, evolving product
+
+Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+for PostgreSQL.
 
 ```
-python -m scripts.demo_mode
-streamlit run app/Home.py
+docker compose up -d              # starts PostgreSQL (repo root)
+cd backend
+pip install -r requirements.txt
+cp .env.example .env              # defaults already match docker-compose
+alembic upgrade head               # creates the database schema
 ```
 
-This resets the database and loads the sample CSVs in `data/raw/` so you can
-see the whole app working in about 30 seconds, without uploading anything
-yourself.
+Try it with the sample data:
 
-### Where your data lives
+```
+python -m scripts.demo_mode        # clears the DB and loads data/raw/*.csv
+```
 
-Everything - every upload, every analysis run, every customer's score history -
-is stored in a single file: `data/churn.db`. To back it up, just copy that
-file somewhere safe. To start over completely, delete it and run
-`python create_db.py` again (or `python -m scripts.demo_mode` to reload the
-sample data).
-
-*Note: this is a single-business, single-user setup for now. Hosted,
-multi-business, multi-user deployment (with logins) is planned for a later
-version.*
+Right now the backend is engine + services + DB only (auth and a real API
+are coming in later phases) - use the CLI tool below, or the scripts in
+`backend/scripts/`, to exercise it.
 
 ## Command-Line Tool
 
-If you'd rather run one command and get an Excel file back, the original CLI
-pipeline still works exactly as before.
+Run one command and get an Excel file back - this is the original pipeline,
+unchanged, and always available regardless of what else is in progress.
 
 ## What it does
 
@@ -65,12 +71,12 @@ pipeline still works exactly as before.
    refunds they've asked for.
 4. Gives every customer a Risk Score from 0 (very safe) to 10 (very much at
    risk of leaving), and a simple Low / Medium / High label.
-5. Produces `output/at_risk_customers.xlsx` - open it in Excel - plus two
-   charts in `output/charts/`.
+5. Produces `backend/output/at_risk_customers.xlsx` - open it in Excel -
+   plus two charts in `backend/output/charts/`.
 
 ## What CSV files it needs
 
-Put two files in `data/raw/`:
+Put two files in `backend/data/raw/`:
 
 **customers.csv** - one row per customer, with these columns:
 `customer_id, name, city, signup_date, email, phone, plan`
@@ -90,10 +96,10 @@ have.
 Install the requirements once:
 
 ```
-pip install -r requirements.txt
+pip install -r backend/requirements.txt
 ```
 
-Then run:
+Then, from `backend/`:
 
 ```
 python main.py
@@ -115,7 +121,7 @@ A detailed log of every run is saved to `output/run.log`.
 
 ## How to read the report
 
-Open `output/at_risk_customers.xlsx`. It has two tabs:
+Open `at_risk_customers.xlsx`. It has two tabs:
 
 - **Summary** - how many customers are Low/Medium/High risk, and how much
   revenue is tied up in your High-risk customers (their spend over the last
@@ -124,12 +130,17 @@ Open `output/at_risk_customers.xlsx`. It has two tabs:
   they've spent with you, along with a suggested next step for each one
   (e.g. "Win-back offer" for someone who hasn't ordered in months).
 
-The two charts in `output/charts/` show the same risk breakdown and which
-cities have the most revenue at risk, if you want a quick visual for a
-meeting.
+The two charts in `charts/` show the same risk breakdown and which cities
+have the most revenue at risk, if you want a quick visual for a meeting.
 
 ## Running the tests
+
+From `backend/`:
 
 ```
 pytest
 ```
+
+Most tests use a temporary SQLite file and need nothing running. One test
+(`test_ingestion_postgres.py`) exercises the real PostgreSQL-specific upsert
+path and is skipped automatically if `docker compose up -d` isn't running.

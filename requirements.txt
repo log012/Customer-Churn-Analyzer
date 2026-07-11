@@ -1,6 +1,0 @@
-pandas>=2.2
-openpyxl>=3.1
-matplotlib>=3.8
-pytest>=8.0
-sqlalchemy>=2.0
-streamlit>=1.30

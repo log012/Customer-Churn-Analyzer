@@ -1,0 +1,188 @@
+"""Auth endpoints: register, login, refresh, logout, me. Kept as one thin
+router (not a services/ layer) since every operation here is a direct,
+small CRUD action over User/BusinessUser/RefreshToken - there's no pandas
+engine or multi-step business logic to separate out the way ingestion/
+analysis have.
+"""
+import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core import security
+from app.core.config import settings
+from app.core.dependencies import get_current_user, get_db
+from app.db.models import Business, BusinessUser, RefreshToken, Role, User
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+MIN_PASSWORD_LENGTH = 8
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH)
+    full_name: str
+    business_name: str
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    email: str
+    full_name: str
+    is_active: bool
+    created_at: datetime.datetime
+
+
+class BusinessMembershipOut(BaseModel):
+    business_id: int
+    business_name: str
+    role: Role
+
+
+class MeOut(BaseModel):
+    user: UserOut
+    businesses: list[BusinessMembershipOut]
+
+
+def _issue_tokens(response: Response, user: User, db: Session) -> None:
+    """Sets both cookies and stores a hashed record of the new refresh
+    token. Shared by register/login/refresh so all three issue tokens
+    identically."""
+    access_token = security.create_access_token(user.id)
+    refresh_token = security.generate_refresh_token()
+    expires_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(
+        days=settings.REFRESH_TOKEN_EXPIRE_DAYS
+    )
+
+    db.add(RefreshToken(user_id=user.id, token_hash=security.hash_refresh_token(refresh_token), expires_at=expires_at))
+    db.commit()
+
+    response.set_cookie(
+        security.ACCESS_TOKEN_COOKIE_NAME,
+        access_token,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        **security.COOKIE_KWARGS,
+    )
+    response.set_cookie(
+        security.REFRESH_TOKEN_COOKIE_NAME,
+        refresh_token,
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        **security.COOKIE_KWARGS,
+    )
+
+
+def _clear_cookies(response: Response) -> None:
+    for name in (security.ACCESS_TOKEN_COOKIE_NAME, security.REFRESH_TOKEN_COOKIE_NAME):
+        response.delete_cookie(name, httponly=True, secure=settings.COOKIE_SECURE, samesite="lax")
+
+
+@router.post("/register", response_model=UserOut, status_code=201)
+def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
+    existing = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+
+    user = User(email=payload.email, password_hash=security.hash_password(payload.password), full_name=payload.full_name)
+    db.add(user)
+    db.flush()  # assigns user.id without committing yet
+
+    # Every registration gets its own brand-new business - unlike
+    # get_or_create_business (Stage A's single shared-business convenience),
+    # real signups must never share a tenant.
+    business = Business(name=payload.business_name)
+    db.add(business)
+    db.flush()
+
+    db.add(BusinessUser(user_id=user.id, business_id=business.id, role=Role.owner))
+    db.commit()
+    db.refresh(user)
+
+    _issue_tokens(response, user, db)
+    return user
+
+
+@router.post("/login", response_model=UserOut)
+def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+    user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    if user is None or not user.is_active or not security.verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Incorrect email or password")
+
+    _issue_tokens(response, user, db)
+    return user
+
+
+@router.post("/refresh", response_model=UserOut)
+def refresh(request: Request, response: Response, db: Session = Depends(get_db)):
+    raw_token = request.cookies.get(security.REFRESH_TOKEN_COOKIE_NAME)
+    if not raw_token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    token_hash = security.hash_refresh_token(raw_token)
+    token_row = db.execute(select(RefreshToken).where(RefreshToken.token_hash == token_hash)).scalar_one_or_none()
+    if token_row is None:
+        raise HTTPException(status_code=401, detail="Invalid session, please log in again")
+
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+
+    if token_row.revoked_at is not None:
+        # This exact token was already used once before (rotation already
+        # happened) - reuse means either the legitimate client retried after
+        # missing the response, or the token was stolen. Treat it as
+        # possible theft: kill every refresh token this user has, forcing a
+        # fresh login everywhere rather than silently trusting it.
+        db.execute(
+            update(RefreshToken)
+            .where(RefreshToken.user_id == token_row.user_id, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        db.commit()
+        raise HTTPException(status_code=401, detail="Session invalidated, please log in again")
+
+    if token_row.expires_at < now:
+        raise HTTPException(status_code=401, detail="Session expired, please log in again")
+
+    user = db.get(User, token_row.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Invalid session, please log in again")
+
+    token_row.revoked_at = now
+    db.commit()
+
+    _issue_tokens(response, user, db)
+    return user
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    raw_token = request.cookies.get(security.REFRESH_TOKEN_COOKIE_NAME)
+    if raw_token:
+        token_hash = security.hash_refresh_token(raw_token)
+        db.execute(
+            update(RefreshToken)
+            .where(RefreshToken.token_hash == token_hash, RefreshToken.revoked_at.is_(None))
+            .values(revoked_at=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
+        )
+        db.commit()
+
+    _clear_cookies(response)
+    return {"detail": "Logged out"}
+
+
+@router.get("/me", response_model=MeOut)
+def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    memberships = db.execute(select(BusinessUser).where(BusinessUser.user_id == user.id)).scalars().all()
+    businesses = [
+        BusinessMembershipOut(business_id=m.business_id, business_name=m.business.name, role=m.role)
+        for m in memberships
+    ]
+    return MeOut(user=UserOut.model_validate(user), businesses=businesses)
