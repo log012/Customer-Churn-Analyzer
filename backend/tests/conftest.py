@@ -1,11 +1,14 @@
 import io
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import delete
 from sqlalchemy.exc import OperationalError
 
+from app.core.dependencies import get_db
 from app.db.models import Base, Business
 from app.db.session import get_engine, get_session_factory
+from app.main import app
 from app.services.businesses import get_or_create_business
 
 
@@ -23,6 +26,34 @@ def session(tmp_path):
 @pytest.fixture
 def business(session):
     return get_or_create_business(session, "Test Business")
+
+
+@pytest.fixture
+def client(tmp_path):
+    """A FastAPI TestClient wired to its own temp-SQLite database (get_db
+    overridden), shared by every test that drives the app over real HTTP -
+    auth flows and the tenant isolation test alike. The session factory is
+    exposed as client.db_session_factory so a test can open its own direct
+    session to seed data (e.g. via services.ingestion/analysis) against the
+    exact same database the TestClient's requests will see."""
+    engine = get_engine(f"sqlite:///{tmp_path}/test_client.db")
+    Base.metadata.create_all(engine)
+    Session = get_session_factory(engine)
+
+    def _override_get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _override_get_db
+    try:
+        test_client = TestClient(app)
+        test_client.db_session_factory = Session
+        yield test_client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture

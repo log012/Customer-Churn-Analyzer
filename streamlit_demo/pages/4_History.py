@@ -20,19 +20,12 @@ st.title("Is churn getting better or worse?")
 
 with get_session() as session:
     business_id = get_default_business_id(session)
-    history = queries.run_history(session, business_id)
+    history = queries.run_history_with_revenue(session, business_id)
 
     if history.empty:
         st.info("No analysis has been run yet.")
         st.page_link("pages/1_Upload.py", label="Go to Upload", icon="⬆️")
         st.stop()
-
-    # Revenue at risk isn't stored per run (it depends on tenure math re-run
-    # at query time - see services/queries.py), so it's computed once per
-    # run here rather than during run_analysis itself.
-    history["revenue_at_risk"] = [
-        queries.revenue_at_risk(session, run_id)[0] for run_id in history["run_id"]
-    ]
 
 completed = history[history["status"] == "complete"].sort_values("analysis_date")
 

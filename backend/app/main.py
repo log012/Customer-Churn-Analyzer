@@ -5,10 +5,11 @@ Not to be confused with backend/main.py, the separate CLI entry point.
 """
 from fastapi import FastAPI
 
-from app.api import auth
+from app.api import auth, business
 
 app = FastAPI(title="Customer Churn Analyzer API")
 app.include_router(auth.router)
+app.include_router(business.router)
 
 
 @app.get("/health")

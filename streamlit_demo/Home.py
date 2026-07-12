@@ -33,8 +33,8 @@ if run is None:
     st.page_link("pages/1_Upload.py", label="Go to Upload", icon="⬆️")
 else:
     with get_session() as session:
-        scores = queries.scores_for_run(session, run.id)
-        total_at_risk, _ = queries.revenue_at_risk(session, run.id)
+        scores = queries.scores_for_run(session, run.id, business_id)
+        total_at_risk, _ = queries.revenue_at_risk(session, run.id, business_id)
 
     counts = scores["risk_level"].value_counts()
     st.success(f"Latest analysis: {run.analysis_date} ({len(scores)} customers)")

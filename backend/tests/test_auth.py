@@ -1,19 +1,18 @@
-"""Auth flow tests (register/login/refresh/logout via a real HTTP client)
-plus direct unit tests for get_current_business/require_role - there's no
-real protected endpoint yet to exercise those two over HTTP (Phase 3 adds
-one), so they're tested as the plain functions they are.
+"""Auth flow tests (register/login/refresh/logout via a real HTTP client,
+using the shared `client` fixture from conftest.py) plus direct unit tests
+for get_current_business/require_role - exercised in isolation here since
+they're small pure functions; test_tenant_isolation.py exercises the same
+dependencies through real protected endpoints instead.
 """
 import datetime
 
 import pytest
 from fastapi import HTTPException
-from fastapi.testclient import TestClient
 
 from app.core import security
-from app.core.dependencies import get_current_business, get_db, require_role
+from app.core.dependencies import get_current_business, require_role
 from app.db.models import Base, Business, BusinessUser, Role, User
 from app.db.session import get_engine, get_session_factory
-from app.main import app
 
 REGISTER_PAYLOAD = {
     "email": "asha@example.com",
@@ -21,26 +20,6 @@ REGISTER_PAYLOAD = {
     "full_name": "Asha Patel",
     "business_name": "Asha's Shop",
 }
-
-
-@pytest.fixture
-def client(tmp_path):
-    engine = get_engine(f"sqlite:///{tmp_path}/test_auth.db")
-    Base.metadata.create_all(engine)
-    Session = get_session_factory(engine)
-
-    def _override_get_db():
-        db = Session()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = _override_get_db
-    try:
-        yield TestClient(app)
-    finally:
-        app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture

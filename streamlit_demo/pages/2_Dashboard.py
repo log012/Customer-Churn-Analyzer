@@ -35,8 +35,8 @@ if run is None:
     st.stop()
 
 with get_session() as session:
-    scores = queries.scores_for_run(session, run.id)
-    total_at_risk, by_city = queries.revenue_at_risk(session, run.id)
+    scores = queries.scores_for_run(session, run.id, business_id)
+    total_at_risk, by_city = queries.revenue_at_risk(session, run.id, business_id)
 
 st.caption(f"Analysis as of {run.analysis_date} - run at {run.run_at:%Y-%m-%d %H:%M}")
 

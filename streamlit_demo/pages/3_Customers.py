@@ -14,7 +14,6 @@ import pandas as pd
 import streamlit as st
 
 from app.services import queries
-from app.engine.analyzer import RISK_RULES, _score_frequency_drop, _score_recency, _score_spend_trend
 from ui_common import format_inr, get_default_business_id, get_session
 
 RISK_COLORS = {"Low": "#4C9A6A", "Medium": "#E0A93B", "High": "#C0392B"}
@@ -33,7 +32,7 @@ if run is None:
     st.stop()
 
 with get_session() as session:
-    scores = queries.scores_for_run(session, run.id)
+    scores = queries.scores_for_run(session, run.id, business_id)
 
 filter_col1, filter_col2, filter_col3 = st.columns(3)
 risk_filter = filter_col1.multiselect("Risk level", ["Low", "Medium", "High"], default=["Low", "Medium", "High"])
@@ -66,7 +65,7 @@ if not selected_rows:
 selected_customer_id = int(filtered.iloc[selected_rows[0]]["customer_id"])
 
 with get_session() as session:
-    detail = queries.customer_detail(session, selected_customer_id)
+    detail = queries.customer_detail(session, selected_customer_id, business_id)
 
 customer = detail["customer"]
 score_row = scores[scores["customer_id"] == selected_customer_id].iloc[0]
@@ -89,37 +88,14 @@ st.markdown(f"**Suggested action:** {score_row['suggested_action']}")
 
 st.subheader("Why they scored this way")
 tenure_days = (pd.Timestamp(run.analysis_date) - pd.Timestamp(customer.signup_date)).days
-recency_pts = _score_recency(pd.Series([score_row["recency_days"]])).iloc[0]
-frequency_pts = _score_frequency_drop(pd.Series([score_row["frequency_trend"]])).iloc[0]
-spend_pts = _score_spend_trend(pd.Series([score_row["spend_trend"]])).iloc[0]
-tenure_pts = RISK_RULES["short_tenure_points"] if tenure_days < RISK_RULES["short_tenure_days"] else 0
-refund_pts = RISK_RULES["high_refund_points"] if score_row["refund_rate"] >= RISK_RULES["high_refund_rate"] else 0
-
-if pd.isna(score_row["recency_days"]):
-    recency_text = "Never placed an order"
-else:
-    recency_text = f"Last ordered {int(score_row['recency_days'])} days ago"
-st.write(f"- {recency_text} (+{int(recency_pts)} points)")
-
-if frequency_pts:
-    st.write(f"- Ordering {abs(score_row['frequency_trend']) * 100:.0f}% less often than their prior 90-day period (+{int(frequency_pts)} points)")
-else:
-    st.write("- Order frequency is stable or increasing (+0 points)")
-
-if spend_pts:
-    st.write(f"- Spending dropped {abs(score_row['spend_trend']) * 100:.0f}% vs their prior 90-day period (+{int(spend_pts)} points)")
-else:
-    st.write("- Spending is stable or increasing (+0 points)")
-
-if tenure_pts:
-    st.write(f"- New customer - only {tenure_days} days since signup (+{tenure_pts} points)")
-else:
-    st.write(f"- Established customer, {tenure_days} days since signup (+0 points)")
-
-if refund_pts:
-    st.write(f"- Refunded {score_row['refund_rate'] * 100:.0f}% of orders (+{refund_pts} points)")
-else:
-    st.write(f"- Refund rate is low ({score_row['refund_rate'] * 100:.0f}%, +0 points)")
+for reason in queries.explain_score(
+    score_row["recency_days"],
+    score_row["frequency_trend"],
+    score_row["spend_trend"],
+    tenure_days,
+    score_row["refund_rate"],
+):
+    st.write(f"- {reason}")
 
 st.divider()
 hist_col, trend_col = st.columns(2)
