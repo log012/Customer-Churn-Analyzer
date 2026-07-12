@@ -15,6 +15,8 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    JSON,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -200,3 +202,51 @@ class RefreshToken(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_utcnow)
 
     user: Mapped["User"] = relationship(back_populates="refresh_tokens")
+
+
+class FileKind(str, enum.Enum):
+    customers = "customers"
+    transactions = "transactions"
+
+
+class Upload(Base):
+    """One row per uploaded file, tracking it through guess -> confirm ->
+    ingest. raw_content is stored in the DB (not a local temp directory) so
+    the multi-step flow survives a restart and needs no shared filesystem -
+    these are small CSVs, not an object-storage-scale problem."""
+
+    __tablename__ = "uploads"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    file_kind: Mapped[FileKind] = mapped_column(Enum(FileKind, name="upload_file_kind"))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    raw_content: Mapped[bytes] = mapped_column(LargeBinary)
+    header_row_index: Mapped[int] = mapped_column(default=0)
+    guessed_mapping: Mapped[dict] = mapped_column(JSON)
+    confirmed_mapping: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    validation_results: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="uploaded")  # uploaded|mapped|ingested|failed
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_utcnow)
+
+    business: Mapped["Business"] = relationship()
+
+
+class ColumnMapping(Base):
+    """A saved, reusable mapping template per business+file_kind+header
+    shape - so re-uploading the same billing software's export next month
+    auto-applies the mapping the user already confirmed once."""
+
+    __tablename__ = "column_mappings"
+    __table_args__ = (
+        UniqueConstraint("business_id", "file_kind", "header_signature", name="uq_column_mapping"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), index=True)
+    file_kind: Mapped[FileKind] = mapped_column(Enum(FileKind, name="upload_file_kind"))
+    header_signature: Mapped[str] = mapped_column(String(64))  # sha256 of the normalized header list
+    mapping: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_utcnow)
+
+    business: Mapped["Business"] = relationship()

@@ -1,0 +1,4 @@
+Name,Email,Financial Status,Created at,Total,Lineitem name
+#1001,priya@example.com,paid,2024-01-05,45.99,T-Shirt
+#1002,rohan@example.com,refunded,2024-01-10,89.50,Sneakers
+#1003,priya@example.com,paid,2024-02-01,29.99,Cap

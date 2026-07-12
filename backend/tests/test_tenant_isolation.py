@@ -44,6 +44,13 @@ TRANSACTIONS_B = [["TB1", "CB1", "2024-02-01", "700", "grocery", "completed"]]
 
 ANALYSIS_DATE = "2024-06-01"
 
+# A schema-valid body for routes whose request body has required fields -
+# an empty {} would 422 on Pydantic validation before ever reaching the
+# tenancy check, which would wrongly look like "isolation held."
+BODY_OVERRIDES = {
+    "/api/uploads/{upload_id}/mapping": {"mapping": {}},
+}
+
 
 @pytest.fixture
 def two_tenants(client):
@@ -51,7 +58,7 @@ def two_tenants(client):
     flow, ingests different tiny data into each via the real ingestion/
     analysis pipeline (not hand-inserted rows), and leaves `client`
     authenticated as A. Returns (a_business_id, b_business_id,
-    b_customer_id, b_run_id)."""
+    b_customer_id, b_run_id, b_upload_id)."""
     client.post("/auth/register", json=BIZ_A)
     a_business_id = client.get("/auth/me").json()["businesses"][0]["business_id"]
 
@@ -70,11 +77,21 @@ def two_tenants(client):
             select(Customer.id).where(Customer.business_id == b_business_id)
         ).scalar_one()
 
+    # An Upload belonging to B too, so the column-mapper endpoints get
+    # attacked with a real foreign resource just like runs/customers do.
+    upload_response = client.post(
+        "/api/uploads",
+        files={"file": ("transactions.csv", make_transactions_csv(TRANSACTIONS_B).read(), "text/csv")},
+        data={"file_kind": "transactions"},
+    )
+    assert upload_response.status_code == 201, upload_response.text
+    b_upload_id = upload_response.json()["upload_id"]
+
     # Back to A, so every attack below rides A's real session cookies.
     client.cookies.clear()
     client.post("/auth/login", json={"email": BIZ_A["email"], "password": BIZ_A["password"]})
 
-    return a_business_id, b_business_id, b_customer_id, b_run.id
+    return a_business_id, b_business_id, b_customer_id, b_run.id, b_upload_id
 
 
 def _flatten_routes(routes):
@@ -107,16 +124,16 @@ def _count_runs_for_business(client, business_id):
 
 
 def test_business_a_cannot_reach_business_bs_data_through_any_api_route(client, two_tenants):
-    _a_business_id, b_business_id, b_customer_id, b_run_id = two_tenants
+    _a_business_id, b_business_id, b_customer_id, b_run_id, b_upload_id = two_tenants
 
     # Maps a path-param name to "business B's real id for that resource" -
     # an unrecognized name below means a route this test doesn't know how
     # to attack yet, which must fail loudly rather than pass untested.
-    id_for_param = {"run_id": b_run_id, "customer_id": b_customer_id}
+    id_for_param = {"run_id": b_run_id, "customer_id": b_customer_id, "upload_id": b_upload_id}
 
     b_runs_before = _count_runs_for_business(client, b_business_id)
     routes = _api_routes()
-    assert len(routes) >= 6, "expected all 6 Phase 3 endpoints to be registered under /api"
+    assert len(routes) >= 9, "expected all 6 Phase 3 + 3 Phase 4 endpoints to be registered under /api"
 
     checked = 0
     for route in routes:
@@ -134,7 +151,10 @@ def test_business_a_cannot_reach_business_bs_data_through_any_api_route(client, 
             resolved_path = resolved_path.replace(f"{{{param}}}", str(id_for_param[param]))
 
         for method in route.methods - {"HEAD", "OPTIONS"}:
-            body = {} if method == "POST" else None
+            # A schema-valid-but-meaningless body where one's required, so a
+            # 422 (bad body) can never masquerade as "isolation held" - the
+            # request must reach the real ownership/tenancy check to count.
+            body = BODY_OVERRIDES.get(route.path, {} if method == "POST" else None)
             checked += 1
 
             # Attack (a): authenticated as A, X-Business-Id header claims B.

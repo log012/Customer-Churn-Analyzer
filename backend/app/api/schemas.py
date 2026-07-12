@@ -1,8 +1,9 @@
-"""Pydantic response models for the business-data endpoints (api/business.py).
-Auth's own request/response models stay in api/auth.py - these are unrelated
-to login/session concerns.
+"""Pydantic response models for the business-data and upload endpoints
+(api/business.py, api/uploads.py). Auth's own request/response models stay
+in api/auth.py - these are unrelated to login/session concerns.
 """
 import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -101,3 +102,47 @@ class CustomerDetailOut(BaseModel):
     why: list[str]
     transactions: list[TransactionOut]
     score_history: list[ScoreHistoryEntryOut]
+
+
+class MappingFieldGuess(BaseModel):
+    source_column: str | None
+    confidence: str | None  # high | medium | low | None
+
+
+class UploadOut(BaseModel):
+    upload_id: int
+    file_kind: str
+    headers: list[str]
+    sample_rows: list[dict[str, Any]]
+    header_row_index: int
+    guessed_mapping: dict[str, MappingFieldGuess]
+    applied_saved_template: bool
+
+
+class ConfirmMappingRequest(BaseModel):
+    mapping: dict[str, str | None]
+
+
+class MappingFieldResult(BaseModel):
+    status: str  # ok | warning | error
+    message: str
+
+
+class ConfirmMappingOut(BaseModel):
+    upload_id: int
+    is_valid: bool
+    results: dict[str, MappingFieldResult]
+
+
+class IngestResultOut(BaseModel):
+    customers_in: int
+    customers_out: int
+    transactions_in: int
+    transactions_out: int
+    duplicate_transaction_rows: int
+    duplicate_customer_ids: int
+    orphan_transactions: int
+    missing_amount: int
+    negative_completed_amount: int
+    cleaning_log: list[str]
+    mapping_warnings: list[str]
