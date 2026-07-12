@@ -18,6 +18,10 @@ class Settings:
     REFRESH_TOKEN_EXPIRE_DAYS: int = int(os.environ.get("REFRESH_TOKEN_EXPIRE_DAYS", "14"))
     # False for local http dev; MUST be true (via env) once served over https.
     COOKIE_SECURE: bool = os.environ.get("COOKIE_SECURE", "false").lower() == "true"
+    # The Vite dev server's default origin - a real allowlist (and no
+    # wildcard, since allow_credentials=True forbids "*" anyway) is a
+    # Phase 9 hardening concern once there's a real deployed frontend URL.
+    CORS_ORIGINS: list[str] = os.environ.get("CORS_ORIGINS", "http://localhost:5173").split(",")
 
 
 settings = Settings()

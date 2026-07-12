@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Design tokens: calm enterprise palette, one accent, risk colors reused
+   from the already-validated Streamlit dashboard palette (dataviz skill's
+   validator) rather than picked fresh - keeps the whole product visually
+   consistent. */
+@theme {
+  --color-accent: #4a7fb5;
+  --color-accent-hover: #3d6a9a;
+
+  --color-risk-low: #4c9a6a;
+  --color-risk-medium: #e0a93b;
+  --color-risk-high: #c0392b;
+
+  --color-surface: #ffffff;
+  --color-surface-muted: #f7f8fa;
+  --color-border: #e2e5ea;
+  --color-text: #1f2430;
+  --color-text-muted: #6b7280;
+
+  --font-sans: system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  @theme {
+    --color-surface: #16171d;
+    --color-surface-muted: #1e2027;
+    --color-border: #2e303a;
+    --color-text: #e5e7eb;
+    --color-text-muted: #9ca3af;
+  }
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-surface-muted);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
