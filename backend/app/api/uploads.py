@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.api.schemas import ConfirmMappingOut, ConfirmMappingRequest, IngestResultOut, UploadOut
-from app.core.dependencies import get_db, require_role
-from app.db.models import FileKind, Role, Upload
+from app.core.dependencies import get_current_user, get_db, require_role
+from app.db.models import FileKind, Role, Upload, User
 from app.engine.errors import PipelineInputError
+from app.services import audit
 from app.services import uploads as upload_service
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
@@ -26,6 +27,7 @@ async def create_upload(
     file: UploadFile = File(...),
     file_kind: FileKind = Form(...),
     business_and_role=Depends(require_role(Role.owner, Role.analyst)),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     business, _role = business_and_role
@@ -37,6 +39,11 @@ async def create_upload(
         )
     except PipelineInputError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    audit.log_event(
+        db, business_id=business.id, user_id=user.id, action="upload",
+        detail=f"Uploaded '{file.filename}' ({file_kind.value})",
+    )
 
     headers, sample_rows = upload_service.get_preview(upload)
     return UploadOut(

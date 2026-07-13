@@ -9,7 +9,7 @@ import { Card } from "../components/ui/Card";
 import { DataTable, type DataTableColumn } from "../components/ui/DataTable";
 import { Skeleton } from "../components/ui/Skeleton";
 import { useToast } from "../components/ui/Toast";
-import { ApiError, authApi, teamApi, type SessionOut, type TeamMemberOut, type TeamRole } from "../lib/api";
+import { ApiError, authApi, teamApi, type AuditLogEntryOut, type SessionOut, type TeamMemberOut, type TeamRole } from "../lib/api";
 
 // Role and risk are unrelated domains that happen to share Badge's Tone
 // union - deliberately not riskTone() (owner/analyst/viewer has no notion
@@ -30,6 +30,7 @@ export function SettingsPage() {
       <BusinessProfileSection />
       <TeamSection isOwner={isOwner} />
       <AccountSection />
+      {isOwner && <AuditLogSection />}
     </div>
   );
 }
@@ -241,5 +242,30 @@ function AccountSection() {
         )}
       </Card>
     </div>
+  );
+}
+
+function AuditLogSection() {
+  const auditLogQuery = useQuery({ queryKey: ["team", "audit-log"], queryFn: teamApi.getAuditLog });
+
+  return (
+    <Card>
+      <h2 className="mb-3 text-sm font-semibold text-text">Activity log</h2>
+      {auditLogQuery.isLoading ? (
+        <Skeleton className="h-32 w-full" />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {(auditLogQuery.data ?? []).map((entry: AuditLogEntryOut) => (
+            <li key={entry.id} className="rounded-md border border-border px-3 py-2 text-sm">
+              <p className="text-text">{entry.detail}</p>
+              <p className="text-xs text-text-muted">
+                {entry.user_email ?? "Unknown"} - {new Date(entry.created_at).toLocaleString()}
+              </p>
+            </li>
+          ))}
+          {(auditLogQuery.data ?? []).length === 0 && <p className="text-sm text-text-muted">No activity yet.</p>}
+        </ul>
+      )}
+    </Card>
   );
 }

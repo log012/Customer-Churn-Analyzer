@@ -224,3 +224,32 @@ def test_revoking_someone_elses_session_is_404(client):
     client.post("/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]})
     response = client.delete(f"/auth/sessions/{other_session_id}")
     assert response.status_code == 404
+
+
+# --- audit log ---------------------------------------------------------------
+
+
+def test_audit_log_records_invite_and_is_owner_only(client):
+    _register_owner(client)
+    invite_response = _invite(client, "viewer@example.com", "viewer")
+    temp_password = invite_response.json()["temporary_password"]
+
+    response = client.get("/api/team/audit-log")
+    assert response.status_code == 200
+    actions = [e["action"] for e in response.json()]
+    assert "invite_member" in actions
+
+    client.cookies.clear()
+    client.post("/auth/login", json={"email": "viewer@example.com", "password": temp_password})
+    assert client.get("/api/team/audit-log").status_code == 403
+
+
+def test_audit_log_records_login_failure(client):
+    _register_owner(client)
+    client.cookies.clear()
+    client.post("/auth/login", json={"email": OWNER["email"], "password": "wrong-password"})
+
+    client.cookies.clear()
+    client.post("/auth/login", json={"email": OWNER["email"], "password": OWNER["password"]})
+    actions = [e["action"] for e in client.get("/api/team/audit-log").json()]
+    assert "login_failed" in actions

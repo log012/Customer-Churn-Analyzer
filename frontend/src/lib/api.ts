@@ -355,6 +355,14 @@ export interface InviteMemberOut {
   temporary_password: string | null;
 }
 
+export interface AuditLogEntryOut {
+  id: number;
+  action: string;
+  detail: string;
+  user_email: string | null;
+  created_at: string;
+}
+
 export const teamApi = {
   listMembers: () => request<TeamMemberOut[]>("/api/team/members"),
   invite: (payload: InviteMemberPayload) =>
@@ -366,4 +374,5 @@ export const teamApi = {
     }),
   removeMember: (businessUserId: number) =>
     request<{ detail: string }>(`/api/team/members/${businessUserId}`, { method: "DELETE" }),
+  getAuditLog: () => request<AuditLogEntryOut[]>("/api/team/audit-log"),
 };

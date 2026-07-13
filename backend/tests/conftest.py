@@ -48,6 +48,10 @@ def client(tmp_path):
             db.close()
 
     app.dependency_overrides[get_db] = _override_get_db
+    # app.state.limiter's in-memory counters persist for the whole process
+    # (the app is a single module-level object shared by every test) - reset
+    # them so one test's login/register calls never 429 an unrelated test.
+    app.state.limiter.reset()
     try:
         test_client = TestClient(app)
         test_client.db_session_factory = Session

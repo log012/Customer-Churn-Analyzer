@@ -10,10 +10,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import ChangeRoleRequest, InviteMemberOut, InviteMemberRequest, TeamMemberOut
+from app.api.schemas import AuditLogEntryOut, ChangeRoleRequest, InviteMemberOut, InviteMemberRequest, TeamMemberOut
 from app.core import security
-from app.core.dependencies import get_current_business, get_db, require_role
-from app.db.models import BusinessUser, Role, User
+from app.core.dependencies import get_current_business, get_current_user, get_db, require_role
+from app.db.models import AuditLog, BusinessUser, Role, User
+from app.services import audit
 
 router = APIRouter(prefix="/api/team", tags=["team"])
 
@@ -53,6 +54,7 @@ def list_members(business_and_role=Depends(get_current_business), db: Session = 
 def invite_member(
     payload: InviteMemberRequest,
     business_and_role=Depends(require_role(Role.owner)),
+    inviter: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     business, _role = business_and_role
@@ -79,6 +81,11 @@ def invite_member(
     db.add(membership)
     db.commit()
     db.refresh(membership)
+
+    audit.log_event(
+        db, business_id=business.id, user_id=inviter.id, action="invite_member",
+        detail=f"Invited {payload.email} as {payload.role.value}",
+    )
 
     return InviteMemberOut(business_user_id=membership.id, email=user.email, temporary_password=temporary_password)
 
@@ -117,3 +124,21 @@ def remove_member(
     db.delete(membership)
     db.commit()
     return {"detail": "Removed from the team."}
+
+
+@router.get("/audit-log", response_model=list[AuditLogEntryOut])
+def audit_log(business_and_role=Depends(require_role(Role.owner)), db: Session = Depends(get_db)):
+    business, _role = business_and_role
+    entries = db.execute(
+        select(AuditLog)
+        .where(AuditLog.business_id == business.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(50)
+    ).scalars().all()
+    return [
+        AuditLogEntryOut(
+            id=e.id, action=e.action, detail=e.detail, user_email=e.user.email if e.user else None,
+            created_at=e.created_at,
+        )
+        for e in entries
+    ]

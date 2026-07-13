@@ -171,3 +171,11 @@ class InviteMemberOut(BaseModel):
 
 class ChangeRoleRequest(BaseModel):
     role: Role
+
+
+class AuditLogEntryOut(BaseModel):
+    id: int
+    action: str
+    detail: str
+    user_email: str | None
+    created_at: datetime.datetime

@@ -250,3 +250,24 @@ class ColumnMapping(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_utcnow)
 
     business: Mapped["Business"] = relationship()
+
+
+class AuditLog(Base):
+    """Who uploaded, who ran analysis, who invited whom, login failures -
+    a simple append-only trail, visible to owners in Settings.
+    business_id is nullable: a login failure for an email that matches no
+    user has no business to attach to. user_id is ondelete SET NULL (not
+    CASCADE) so the trail survives even if the user row it names is ever
+    removed."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int | None] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    action: Mapped[str] = mapped_column(String(50))
+    detail: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_utcnow, index=True)
+
+    business: Mapped["Business"] = relationship()
+    user: Mapped["User"] = relationship()

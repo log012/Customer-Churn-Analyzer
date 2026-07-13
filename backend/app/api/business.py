@@ -26,10 +26,10 @@ from app.api.schemas import (
     ScoreRowOut,
     TransactionOut,
 )
-from app.core.dependencies import get_current_business, get_db, require_role
-from app.db.models import AnalysisRun, Role
+from app.core.dependencies import get_current_business, get_current_user, get_db, require_role
+from app.db.models import AnalysisRun, Role, User
 from app.engine.report import export as export_excel
-from app.services import analysis, queries
+from app.services import analysis, audit, queries
 
 router = APIRouter(prefix="/api", tags=["business"])
 
@@ -86,6 +86,7 @@ def list_runs(business_and_role=Depends(get_current_business), db: Session = Dep
 def create_run(
     payload: CreateRunRequest,
     business_and_role=Depends(require_role(Role.owner, Role.analyst)),
+    user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     business, _role = business_and_role
@@ -93,6 +94,11 @@ def create_run(
         run = analysis.run_analysis(db, business.id, analysis_date=payload.analysis_date)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Analysis failed: {exc}") from exc
+
+    audit.log_event(
+        db, business_id=business.id, user_id=user.id, action="run_analysis",
+        detail=f"Ran analysis (run #{run.id}) as of {run.analysis_date}",
+    )
 
     scores = queries.scores_for_run(db, run.id, business.id)
     counts = scores["risk_level"].value_counts()

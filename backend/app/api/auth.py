@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from app.core import security
 from app.core.config import settings
 from app.core.dependencies import get_current_user, get_db
+from app.core.rate_limit import limiter
 from app.db.models import Business, BusinessUser, RefreshToken, Role, User
+from app.services import audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -99,7 +101,8 @@ def _clear_cookies(response: Response) -> None:
 
 
 @router.post("/register", response_model=UserOut, status_code=201)
-def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def register(request: Request, payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     existing = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists")
@@ -124,9 +127,26 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
 
 
 @router.post("/login", response_model=UserOut)
-def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
+@limiter.limit("5/minute")
+def login(request: Request, payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
     user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
     if user is None or not user.is_active or not security.verify_password(payload.password, user.password_hash):
+        # business_id: attributed to the matched user's oldest business (so
+        # its owner can see it in Settings) if the email matched a real
+        # account; None if the email doesn't match anyone at all.
+        business_id = None
+        if user is not None:
+            membership = db.execute(
+                select(BusinessUser).where(BusinessUser.user_id == user.id).order_by(BusinessUser.id.asc())
+            ).scalars().first()
+            business_id = membership.business_id if membership else None
+        audit.log_event(
+            db,
+            business_id=business_id,
+            user_id=user.id if user is not None else None,
+            action="login_failed",
+            detail=f"Failed login attempt for {payload.email}",
+        )
         raise HTTPException(status_code=401, detail="Incorrect email or password")
 
     _issue_tokens(response, user, db)
