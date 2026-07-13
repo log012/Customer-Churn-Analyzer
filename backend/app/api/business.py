@@ -114,6 +114,7 @@ def run_scores(
     run_id: int,
     risk_level: str | None = None,
     city: str | None = None,
+    search: str | None = None,
     limit: int = Query(queries.DEFAULT_PAGE_SIZE, ge=1, le=queries.MAX_PAGE_SIZE),
     offset: int = Query(0, ge=0),
     business_and_role=Depends(get_current_business),
@@ -129,7 +130,7 @@ def run_scores(
         raise HTTPException(status_code=404, detail="Run not found")
 
     df, total = queries.scores_for_run_paginated(
-        db, run_id, business.id, risk_level=risk_level, city=city, limit=limit, offset=offset
+        db, run_id, business.id, risk_level=risk_level, city=city, search=search, limit=limit, offset=offset
     )
     items = [ScoreRowOut(**row) for row in df.to_dict(orient="records")]
     return PaginatedScoresOut(total=total, limit=limit, offset=offset, items=items)

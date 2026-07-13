@@ -109,12 +109,15 @@ def scores_for_run(session, run_id, business_id):
     return df
 
 
-def scores_for_run_paginated(session, run_id, business_id, risk_level=None, city=None, limit=DEFAULT_PAGE_SIZE, offset=0):
-    """Same scoped join as scores_for_run, plus optional risk_level/city
-    filters and LIMIT/OFFSET applied in SQL (not in pandas afterward) so
-    paging a large customer list doesn't mean fetching it all first.
-    Returns (rows_df, total_count) - total_count is the filtered count,
-    for the client's pager to know how many pages there are."""
+def scores_for_run_paginated(
+    session, run_id, business_id, risk_level=None, city=None, search=None, limit=DEFAULT_PAGE_SIZE, offset=0
+):
+    """Same scoped join as scores_for_run, plus optional risk_level/city/
+    search filters and LIMIT/OFFSET applied in SQL (not in pandas
+    afterward) so paging a large customer list doesn't mean fetching it
+    all first. Returns (rows_df, total_count) - total_count is the
+    filtered count, for the client's pager to know how many pages there
+    are."""
     limit = max(1, min(limit, MAX_PAGE_SIZE))
 
     base = (
@@ -141,12 +144,22 @@ def scores_for_run_paginated(session, run_id, business_id, risk_level=None, city
         base = base.where(RiskScore.risk_level == risk_level)
     if city is not None:
         base = base.where(Customer.city == city)
+    if search is not None:
+        # .ilike() compiles portably for both Postgres (native ILIKE) and
+        # SQLite (SQLAlchemy emulates it as lower(x) LIKE lower(y)) - same
+        # dialect-portability approach already used in services/ingestion.py.
+        base = base.where(Customer.name.ilike(f"%{search}%"))
 
     # Count the filtered set without re-specifying the where clauses: wrap
     # the filtered selectable as a subquery and count its rows.
     total_count = session.execute(select(func.count()).select_from(base.subquery())).scalar() or 0
 
-    page_stmt = base.order_by(RiskScore.risk_score.desc(), Customer.id).limit(limit).offset(max(0, offset))
+    # Tiebreak by total_spend (not Customer.id) so "top of the list" means
+    # "most money at stake" - the same ordering the Stage A dashboard used
+    # for its highest-risk table.
+    page_stmt = (
+        base.order_by(RiskScore.risk_score.desc(), RiskScore.total_spend.desc()).limit(limit).offset(max(0, offset))
+    )
     df = pd.read_sql(page_stmt, session.bind)
     df["risk_level"] = pd.Categorical(df["risk_level"], categories=["Low", "Medium", "High"])
     return df, int(total_count)

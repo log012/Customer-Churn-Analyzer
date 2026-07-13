@@ -1,10 +1,8 @@
 /** A typed fetch wrapper - not a heavier HTTP library, since all we need
  * is: send cookies, parse FastAPI's {"detail": ...} error shape into a
- * plain message, and retry once through /auth/refresh on a 401. Every
- * business-data type/call (Dashboard, Runs, ...) gets added here in Phase 6
- * when those pages are built - this phase only needs the auth surface.
+ * plain message, and retry once through /auth/refresh on a 401.
  */
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 // Calling /auth/refresh again after IT 401s would loop forever; login/
 // register failing with 401 just means wrong credentials, not an expired
@@ -111,4 +109,135 @@ export const authApi = {
     request<UserOut>("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request<{ detail: string }>("/auth/logout", { method: "POST" }),
   me: () => request<MeResponse>("/auth/me", { method: "GET" }),
+};
+
+// --- Business-data types + calls (mirrors backend/app/api/schemas.py) ------
+
+export interface RiskLevelCount {
+  level: string;
+  count: number;
+}
+
+export interface CityRevenue {
+  city: string;
+  revenue: number;
+}
+
+export interface ScoreCount {
+  score: number;
+  count: number;
+}
+
+export interface DashboardOut {
+  run_id: number;
+  analysis_date: string;
+  total_customers: number;
+  risk_counts: Record<string, number>;
+  revenue_at_risk: number;
+  risk_distribution: RiskLevelCount[];
+  revenue_by_city: CityRevenue[];
+  score_histogram: ScoreCount[];
+}
+
+export interface RunOut {
+  run_id: number;
+  run_at: string;
+  analysis_date: string;
+  status: string;
+  low: number;
+  medium: number;
+  high: number;
+  revenue_at_risk: number;
+}
+
+export interface ScoreRowOut {
+  customer_id: number;
+  name: string;
+  city: string;
+  plan: string;
+  risk_score: number;
+  risk_level: string;
+  recency_days: number | null;
+  frequency_90d: number;
+  total_spend: number;
+  spend_trend: number;
+  frequency_trend: number;
+  refund_rate: number;
+  suggested_action: string;
+}
+
+export interface PaginatedScoresOut {
+  total: number;
+  limit: number;
+  offset: number;
+  items: ScoreRowOut[];
+}
+
+export interface TransactionOut {
+  order_date: string;
+  amount: number | null;
+  category: string;
+  status: string;
+  is_revenue: boolean;
+}
+
+export interface ScoreHistoryEntryOut {
+  run_at: string;
+  analysis_date: string;
+  risk_score: number;
+  risk_level: string;
+}
+
+export interface CustomerDetailOut {
+  customer_id: number;
+  name: string;
+  city: string;
+  plan: string;
+  signup_date: string;
+  tenure_days: number;
+  risk_score: number | null;
+  risk_level: string | null;
+  suggested_action: string | null;
+  why: string[];
+  transactions: TransactionOut[];
+  score_history: ScoreHistoryEntryOut[];
+}
+
+export interface RunScoresParams {
+  riskLevel?: string;
+  city?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export const businessApi = {
+  getDashboard: () => request<DashboardOut>("/api/dashboard/latest"),
+  listRuns: () => request<RunOut[]>("/api/runs"),
+  createRun: (analysisDate?: string) =>
+    request<RunOut>("/api/runs", {
+      method: "POST",
+      body: JSON.stringify({ analysis_date: analysisDate ?? null }),
+    }),
+  getRunScores: (runId: number, params: RunScoresParams = {}) => {
+    const query = new URLSearchParams();
+    if (params.riskLevel) query.set("risk_level", params.riskLevel);
+    if (params.city) query.set("city", params.city);
+    if (params.search) query.set("search", params.search);
+    query.set("limit", String(params.limit ?? 20));
+    query.set("offset", String(params.offset ?? 0));
+    return request<PaginatedScoresOut>(`/api/runs/${runId}/scores?${query.toString()}`);
+  },
+  getCustomer: (customerId: number) => request<CustomerDetailOut>(`/api/customers/${customerId}`),
+  getHistory: () => request<RunOut[]>("/api/history"),
+  /** Not JSON - triggers a browser download instead of returning parsed
+   * data, so this bypasses `request()` entirely rather than forcing a Blob
+   * through a JSON-shaped code path. */
+  downloadReport: async (): Promise<Blob> => {
+    const response = await fetch(`${API_BASE_URL}/api/report/latest.xlsx`, { credentials: "include" });
+    if (!response.ok) {
+      throw new ApiError(response.status, "Couldn't download the report. Please try again.");
+    }
+    return response.blob();
+  },
 };
