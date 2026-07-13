@@ -144,3 +144,9 @@ pytest
 Most tests use a temporary SQLite file and need nothing running. One test
 (`test_ingestion_postgres.py`) exercises the real PostgreSQL-specific upsert
 path and is skipped automatically if `docker compose up -d` isn't running.
+
+## Deployment
+
+See `docs/deployment.md` for the production deployment options and
+recommendation, and `docs/runbook.md` if you need to restore from a backup
+right now.

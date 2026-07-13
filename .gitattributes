@@ -1,0 +1,4 @@
+# Shell scripts run inside Linux containers/on a Linux VPS - force LF so a
+# Windows checkout (autocrlf=true) can never corrupt their shebang line
+# with CRLF endings.
+*.sh text eol=lf

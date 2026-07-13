@@ -1,0 +1,21 @@
+# {$DOMAIN} makes this one file work for both local testing and real
+# deployment: set DOMAIN=http://localhost (explicit scheme) for a plain-HTTP
+# local drill with zero ACME attempts, or DOMAIN=yourdomain.com (bare
+# hostname) for real, automatic Let's Encrypt HTTPS.
+{$DOMAIN} {
+    encode gzip
+
+    @backend path /api/* /auth/* /health
+    handle @backend {
+        reverse_proxy backend:8000
+    }
+
+    # Everything else is the built React SPA. try_files falls back to
+    # index.html for any path that isn't a real static file, so client-side
+    # routes (react-router-dom's BrowserRouter) survive a hard refresh.
+    handle {
+        root * /srv
+        try_files {path} /index.html
+        file_server
+    }
+}

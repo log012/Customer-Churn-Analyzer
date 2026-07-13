@@ -11,3 +11,5 @@ backend/output/
 streamlit_demo/data/
 *.log
 *.exe
+.env.production
+backups/

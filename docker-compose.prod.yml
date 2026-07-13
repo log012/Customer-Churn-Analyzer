@@ -1,0 +1,63 @@
+# Fixed project name so this never collides with docker-compose.yml (the
+# dev stack) if both ever coexist on the same host - without this, Compose
+# derives the project name from the directory alone, and the two files'
+# same-named "postgres" service would be treated as one shared service.
+name: churn-prod
+
+services:
+  postgres:
+    image: postgres:16
+    # env_file alone is enough here - it sets the container's actual
+    # runtime environment (what postgres's own entrypoint reads). A
+    # redundant `environment: { X: ${X} }` block would need compose's OWN
+    # ${} substitution instead, which only auto-loads a file literally
+    # named ".env" - not .env.production - so it silently resolved empty
+    # the first time this was tried. Pass --env-file .env.production on
+    # every docker compose command for the one place that DOES need real
+    # substitution (the caddy build arg below).
+    env_file: .env.production
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      # $$ (escaped) so compose passes a literal $VAR through to the
+      # container's own shell, which expands it from env_file's values at
+      # runtime - not compose-level substitution.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    env_file: .env.production
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    build:
+      context: ./frontend
+      # Build args ARE resolved at compose-parse time (before any
+      # container runs), so this is the one place that genuinely needs
+      # --env-file .env.production passed on the command line.
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL}
+    env_file: .env.production
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  postgres_prod_data:
+  caddy_data:
+  caddy_config:
