@@ -15,7 +15,7 @@ import re
 import pytest
 from sqlalchemy import func, select
 
-from app.db.models import AnalysisRun, Customer
+from app.db.models import AnalysisRun, BusinessUser, Customer, Role
 from app.main import app
 from app.services.analysis import run_analysis
 from app.services.ingestion import ingest_csvs
@@ -49,6 +49,8 @@ ANALYSIS_DATE = "2024-06-01"
 # tenancy check, which would wrongly look like "isolation held."
 BODY_OVERRIDES = {
     "/api/uploads/{upload_id}/mapping": {"mapping": {}},
+    "/api/team/invite": {"email": "isolation-attempt@example.com", "full_name": "Attacker", "role": "viewer"},
+    "/api/team/members/{business_user_id}": {"role": "viewer"},
 }
 
 
@@ -58,7 +60,7 @@ def two_tenants(client):
     flow, ingests different tiny data into each via the real ingestion/
     analysis pipeline (not hand-inserted rows), and leaves `client`
     authenticated as A. Returns (a_business_id, b_business_id,
-    b_customer_id, b_run_id, b_upload_id)."""
+    b_customer_id, b_run_id, b_upload_id, b_owner_membership_id)."""
     client.post("/auth/register", json=BIZ_A)
     a_business_id = client.get("/auth/me").json()["businesses"][0]["business_id"]
 
@@ -76,6 +78,9 @@ def two_tenants(client):
         b_customer_id = session.execute(
             select(Customer.id).where(Customer.business_id == b_business_id)
         ).scalar_one()
+        b_owner_membership_id = session.execute(
+            select(BusinessUser.id).where(BusinessUser.business_id == b_business_id, BusinessUser.role == Role.owner)
+        ).scalar_one()
 
     # An Upload belonging to B too, so the column-mapper endpoints get
     # attacked with a real foreign resource just like runs/customers do.
@@ -91,7 +96,7 @@ def two_tenants(client):
     client.cookies.clear()
     client.post("/auth/login", json={"email": BIZ_A["email"], "password": BIZ_A["password"]})
 
-    return a_business_id, b_business_id, b_customer_id, b_run.id, b_upload_id
+    return a_business_id, b_business_id, b_customer_id, b_run.id, b_upload_id, b_owner_membership_id
 
 
 def _flatten_routes(routes):
@@ -123,17 +128,30 @@ def _count_runs_for_business(client, business_id):
         ).scalar()
 
 
+def _count_members_for_business(client, business_id):
+    with client.db_session_factory() as session:
+        return session.execute(
+            select(func.count()).select_from(BusinessUser).where(BusinessUser.business_id == business_id)
+        ).scalar()
+
+
 def test_business_a_cannot_reach_business_bs_data_through_any_api_route(client, two_tenants):
-    _a_business_id, b_business_id, b_customer_id, b_run_id, b_upload_id = two_tenants
+    _a_business_id, b_business_id, b_customer_id, b_run_id, b_upload_id, b_owner_membership_id = two_tenants
 
     # Maps a path-param name to "business B's real id for that resource" -
     # an unrecognized name below means a route this test doesn't know how
     # to attack yet, which must fail loudly rather than pass untested.
-    id_for_param = {"run_id": b_run_id, "customer_id": b_customer_id, "upload_id": b_upload_id}
+    id_for_param = {
+        "run_id": b_run_id,
+        "customer_id": b_customer_id,
+        "upload_id": b_upload_id,
+        "business_user_id": b_owner_membership_id,
+    }
 
     b_runs_before = _count_runs_for_business(client, b_business_id)
+    b_members_before = _count_members_for_business(client, b_business_id)
     routes = _api_routes()
-    assert len(routes) >= 9, "expected all 6 Phase 3 + 3 Phase 4 endpoints to be registered under /api"
+    assert len(routes) >= 13, "expected all Phase 3 + Phase 4 + Phase 8 (team) endpoints to be registered under /api"
 
     checked = 0
     for route in routes:
@@ -180,6 +198,10 @@ def test_business_a_cannot_reach_business_bs_data_through_any_api_route(client, 
     assert checked > 0, "no routes were actually exercised - the test would pass vacuously"
     assert _count_runs_for_business(client, b_business_id) == b_runs_before, (
         "an isolation-violating POST /api/runs must not have triggered a real analysis run for B"
+    )
+    assert _count_members_for_business(client, b_business_id) == b_members_before, (
+        "an isolation-violating POST /api/team/invite or PATCH/DELETE /api/team/members/{id} must not "
+        "have changed B's actual membership"
     )
 
 

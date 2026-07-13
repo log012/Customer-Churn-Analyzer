@@ -102,6 +102,18 @@ export interface LoginPayload {
   password: string;
 }
 
+export interface ChangePasswordPayload {
+  current_password: string;
+  new_password: string;
+}
+
+export interface SessionOut {
+  id: number;
+  created_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
 export const authApi = {
   register: (payload: RegisterPayload) =>
     request<UserOut>("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
@@ -109,6 +121,10 @@ export const authApi = {
     request<UserOut>("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   logout: () => request<{ detail: string }>("/auth/logout", { method: "POST" }),
   me: () => request<MeResponse>("/auth/me", { method: "GET" }),
+  changePassword: (payload: ChangePasswordPayload) =>
+    request<{ detail: string }>("/auth/change-password", { method: "POST", body: JSON.stringify(payload) }),
+  listSessions: () => request<SessionOut[]>("/auth/sessions", { method: "GET" }),
+  revokeSession: (id: number) => request<{ detail: string }>(`/auth/sessions/${id}`, { method: "DELETE" }),
 };
 
 // --- Business-data types + calls (mirrors backend/app/api/schemas.py) ------
@@ -314,4 +330,40 @@ export const uploadsApi = {
       body: JSON.stringify({ mapping }),
     }),
   ingest: (uploadId: number) => request<IngestResultOut>(`/api/uploads/${uploadId}/ingest`, { method: "POST" }),
+};
+
+// --- Team types + calls (mirrors backend/app/api/team.py) ------------------
+
+export type TeamRole = "owner" | "analyst" | "viewer";
+
+export interface TeamMemberOut {
+  business_user_id: number;
+  email: string;
+  full_name: string;
+  role: TeamRole;
+}
+
+export interface InviteMemberPayload {
+  email: string;
+  full_name: string;
+  role: TeamRole;
+}
+
+export interface InviteMemberOut {
+  business_user_id: number;
+  email: string;
+  temporary_password: string | null;
+}
+
+export const teamApi = {
+  listMembers: () => request<TeamMemberOut[]>("/api/team/members"),
+  invite: (payload: InviteMemberPayload) =>
+    request<InviteMemberOut>("/api/team/invite", { method: "POST", body: JSON.stringify(payload) }),
+  changeRole: (businessUserId: number, role: TeamRole) =>
+    request<TeamMemberOut>(`/api/team/members/${businessUserId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ role }),
+    }),
+  removeMember: (businessUserId: number) =>
+    request<{ detail: string }>(`/api/team/members/${businessUserId}`, { method: "DELETE" }),
 };

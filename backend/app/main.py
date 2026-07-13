@@ -6,7 +6,7 @@ Not to be confused with backend/main.py, the separate CLI entry point.
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, business, uploads
+from app.api import auth, business, team, uploads
 from app.core.config import settings
 
 app = FastAPI(title="Customer Churn Analyzer API")
@@ -25,6 +25,7 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(business.router)
 app.include_router(uploads.router)
+app.include_router(team.router)
 
 
 @app.get("/health")

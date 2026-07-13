@@ -4,12 +4,12 @@ import { AuthProvider } from "./auth/AuthContext";
 import { ProtectedRoute } from "./auth/ProtectedRoute";
 import { AppShell } from "./components/layout/AppShell";
 import { ToastProvider } from "./components/ui/Toast";
-import { ComingSoonPage } from "./pages/ComingSoonPage";
 import { CustomersPage } from "./pages/CustomersPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { UploadsPage } from "./pages/UploadsPage";
 
 const queryClient = new QueryClient();
@@ -31,7 +31,7 @@ export default function App() {
                   <Route path="/customers/:customerId?" element={<CustomersPage />} />
                   <Route path="/uploads" element={<UploadsPage />} />
                   <Route path="/history" element={<HistoryPage />} />
-                  <Route path="/settings" element={<ComingSoonPage title="Settings" />} />
+                  <Route path="/settings" element={<SettingsPage />} />
                 </Route>
               </Route>
             </Routes>

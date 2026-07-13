@@ -54,6 +54,18 @@ class MeOut(BaseModel):
     businesses: list[BusinessMembershipOut]
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH)
+
+
+class SessionOut(BaseModel):
+    id: int
+    created_at: datetime.datetime
+    expires_at: datetime.datetime
+    is_current: bool
+
+
 def _issue_tokens(response: Response, user: User, db: Session) -> None:
     """Sets both cookies and stores a hashed record of the new refresh
     token. Shared by register/login/refresh so all three issue tokens
@@ -186,3 +198,64 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
         for m in memberships
     ]
     return MeOut(user=UserOut.model_validate(user), businesses=businesses)
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not security.verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Your current password is incorrect")
+
+    user.password_hash = security.hash_password(payload.new_password)
+
+    # Same paranoid-on-compromise pattern as the refresh-reuse-detection
+    # branch above: a password change is exactly the moment to force every
+    # session (including this one) to log in again, not just this device.
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    db.execute(
+        update(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).values(revoked_at=now)
+    )
+    db.commit()
+
+    _clear_cookies(response)
+    return {"detail": "Password changed. Please log in again."}
+
+
+@router.get("/sessions", response_model=list[SessionOut])
+def list_sessions(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    tokens = db.execute(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None), RefreshToken.expires_at > now
+        )
+    ).scalars().all()
+
+    raw_token = request.cookies.get(security.REFRESH_TOKEN_COOKIE_NAME)
+    current_hash = security.hash_refresh_token(raw_token) if raw_token else None
+
+    return [
+        SessionOut(
+            id=token.id,
+            created_at=token.created_at,
+            expires_at=token.expires_at,
+            is_current=token.token_hash == current_hash,
+        )
+        for token in tokens
+    ]
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_session(session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    token = db.get(RefreshToken, session_id)
+    if token is None or token.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    if token.revoked_at is None:
+        token.revoked_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        db.commit()
+
+    return {"detail": "Session revoked."}

@@ -5,7 +5,9 @@ in api/auth.py - these are unrelated to login/session concerns.
 import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr
+
+from app.db.models import Role
 
 
 class CreateRunRequest(BaseModel):
@@ -146,3 +148,26 @@ class IngestResultOut(BaseModel):
     negative_completed_amount: int
     cleaning_log: list[str]
     mapping_warnings: list[str]
+
+
+class TeamMemberOut(BaseModel):
+    business_user_id: int
+    email: str
+    full_name: str
+    role: Role
+
+
+class InviteMemberRequest(BaseModel):
+    email: EmailStr
+    full_name: str
+    role: Role
+
+
+class InviteMemberOut(BaseModel):
+    business_user_id: int
+    email: str
+    temporary_password: str | None
+
+
+class ChangeRoleRequest(BaseModel):
+    role: Role
