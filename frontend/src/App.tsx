@@ -10,6 +10,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { UploadsPage } from "./pages/UploadsPage";
 
 const queryClient = new QueryClient();
 
@@ -28,7 +29,7 @@ export default function App() {
                   <Route path="/" element={<Navigate to="/dashboard" replace />} />
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/customers/:customerId?" element={<CustomersPage />} />
-                  <Route path="/uploads" element={<ComingSoonPage title="Uploads" />} />
+                  <Route path="/uploads" element={<UploadsPage />} />
                   <Route path="/history" element={<HistoryPage />} />
                   <Route path="/settings" element={<ComingSoonPage title="Settings" />} />
                 </Route>

@@ -241,3 +241,77 @@ export const businessApi = {
     return response.blob();
   },
 };
+
+// --- Upload types + calls (mirrors backend/app/api/uploads.py) ------------
+
+export type FileKind = "customers" | "transactions";
+
+export interface MappingFieldGuess {
+  source_column: string | null;
+  confidence: "high" | "medium" | "low" | null;
+}
+
+export interface UploadOut {
+  upload_id: number;
+  file_kind: FileKind;
+  headers: string[];
+  sample_rows: Record<string, unknown>[];
+  header_row_index: number;
+  guessed_mapping: Record<string, MappingFieldGuess>;
+  applied_saved_template: boolean;
+}
+
+export interface MappingFieldResult {
+  status: "ok" | "warning" | "error";
+  message: string;
+}
+
+export interface ConfirmMappingOut {
+  upload_id: number;
+  is_valid: boolean;
+  results: Record<string, MappingFieldResult>;
+}
+
+export interface IngestResultOut {
+  customers_in: number;
+  customers_out: number;
+  transactions_in: number;
+  transactions_out: number;
+  duplicate_transaction_rows: number;
+  duplicate_customer_ids: number;
+  orphan_transactions: number;
+  missing_amount: number;
+  negative_completed_amount: number;
+  cleaning_log: string[];
+  mapping_warnings: string[];
+}
+
+export const uploadsApi = {
+  /** Not JSON in - bypasses request() in the opposite direction from
+   * downloadReport: sends FormData, and must NOT set Content-Type (the
+   * browser sets the multipart boundary itself, which request()'s
+   * hardcoded "application/json" header would clobber). */
+  createUpload: async (file: File, fileKind: FileKind): Promise<UploadOut> => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("file_kind", fileKind);
+    const response = await fetch(`${API_BASE_URL}/api/uploads`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = body?.detail;
+      const message = typeof detail === "string" ? detail : "Couldn't upload that file. Please try again.";
+      throw new ApiError(response.status, message);
+    }
+    return body as UploadOut;
+  },
+  confirmMapping: (uploadId: number, mapping: Record<string, string | null>) =>
+    request<ConfirmMappingOut>(`/api/uploads/${uploadId}/mapping`, {
+      method: "POST",
+      body: JSON.stringify({ mapping }),
+    }),
+  ingest: (uploadId: number) => request<IngestResultOut>(`/api/uploads/${uploadId}/ingest`, { method: "POST" }),
+};
